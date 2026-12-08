@@ -276,37 +276,41 @@ function exportarDesenharGradeDeCartoes(ctx, cards, imagensPorUrl, opcoes) {
     // preenchido sólido (gasta bem menos tinta na impressão). O brilho
     // laranja que existia aqui era só pra destacar o preenchimento sólido
     // antigo - não faz sentido mais e foi removido.
-    ctx.save();
-    exportarDesenharRetanguloArredondado(ctx, xBadge, yBadge, larguraBadge, alturaBadge, 10);
-    ctx.fillStyle = "#FFFFFF";
-    ctx.fill();
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = EXPORT_COR_BADGE;
-    ctx.stroke();
-    ctx.restore();
+    // Com "Ocultar preço" ligado (ideia do Leonardo, 07/12/2026), o selo
+    // inteiro some — o cartão fica só com foto, cor e coleção.
+    if (!precoOculto()) {
+      ctx.save();
+      exportarDesenharRetanguloArredondado(ctx, xBadge, yBadge, larguraBadge, alturaBadge, 10);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = EXPORT_COR_BADGE;
+      ctx.stroke();
+      ctx.restore();
 
-    if (emNegociacao) {
-      ctx.fillStyle = EXPORT_COR_BADGE;
-      ctx.font = "italic 700 25px 'Playfair Display', serif";
-      ctx.textAlign = "center";
-      ctx.fillText("Negociação", x + larguraCard / 2, yBadge + alturaBadge / 2 + 7);
-      ctx.textAlign = "left";
-    } else {
-      const precoTexto = exportarFormatarPrecoSemPrefixo(card.produto.preco);
+      if (emNegociacao) {
+        ctx.fillStyle = EXPORT_COR_BADGE;
+        ctx.font = "italic 700 25px 'Playfair Display', serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Negociação", x + larguraCard / 2, yBadge + alturaBadge / 2 + 7);
+        ctx.textAlign = "left";
+      } else {
+        const precoTexto = exportarFormatarPrecoSemPrefixo(card.produto.preco);
 
-      ctx.fillStyle = EXPORT_COR_BADGE;
-      ctx.font = "700 16px 'Inter', sans-serif";
-      ctx.textAlign = "left";
-      ctx.fillText("R$", xBadge + 11, yBadge + 16);
-      ctx.textAlign = "right";
-      ctx.fillStyle = EXPORT_COR_BADGE_CLARA;
-      ctx.fillText("/par", xBadge + larguraBadge - 11, yBadge + 16);
+        ctx.fillStyle = EXPORT_COR_BADGE;
+        ctx.font = "700 16px 'Inter', sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText("R$", xBadge + 11, yBadge + 16);
+        ctx.textAlign = "right";
+        ctx.fillStyle = EXPORT_COR_BADGE_CLARA;
+        ctx.fillText("/par", xBadge + larguraBadge - 11, yBadge + 16);
 
-      ctx.fillStyle = EXPORT_COR_BADGE;
-      ctx.font = "italic 700 36px 'Playfair Display', serif";
-      ctx.textAlign = "center";
-      ctx.fillText(precoTexto, x + larguraCard / 2, yBadge + alturaBadge - 14);
-      ctx.textAlign = "left";
+        ctx.fillStyle = EXPORT_COR_BADGE;
+        ctx.font = "italic 700 36px 'Playfair Display', serif";
+        ctx.textAlign = "center";
+        ctx.fillText(precoTexto, x + larguraCard / 2, yBadge + alturaBadge - 14);
+        ctx.textAlign = "left";
+      }
     }
   });
 }
@@ -655,30 +659,34 @@ async function exportarGerarPdfCarrinho() {
 
       // Selo vazado: fundo branco + contorno fino na cor de marca, em vez
       // de preenchido sólido (gasta bem menos tinta na impressão).
-      doc.setDrawColor(10, 69, 149);
-      doc.setFillColor(255, 255, 255);
-      doc.setLineWidth(0.35);
-      doc.roundedRect(xBadge, yBadge, larguraBadge, alturaBadge, 1.6, 1.6, "FD");
+      // Com "Ocultar preço" ligado (ideia do Leonardo, 07/12/2026), o selo
+      // inteiro some — o cartão fica só com foto, cor e coleção.
+      if (!precoOculto()) {
+        doc.setDrawColor(10, 69, 149);
+        doc.setFillColor(255, 255, 255);
+        doc.setLineWidth(0.35);
+        doc.roundedRect(xBadge, yBadge, larguraBadge, alturaBadge, 1.6, 1.6, "FD");
 
-      if (emNegociacao) {
-        doc.setFont("helvetica", "bolditalic");
-        doc.setFontSize(10.5);
-        doc.setTextColor(10, 69, 149);
-        doc.text("Negociação", x + larguraCard / 2, yBadge + alturaBadge / 2 + 1.8, { align: "center" });
-      } else {
-        const precoTexto = exportarFormatarPrecoSemPrefixo(card.produto.preco);
+        if (emNegociacao) {
+          doc.setFont("helvetica", "bolditalic");
+          doc.setFontSize(10.5);
+          doc.setTextColor(10, 69, 149);
+          doc.text("Negociação", x + larguraCard / 2, yBadge + alturaBadge / 2 + 1.8, { align: "center" });
+        } else {
+          const precoTexto = exportarFormatarPrecoSemPrefixo(card.produto.preco);
 
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(6.6);
-        doc.setTextColor(10, 69, 149);
-        doc.text("R$", xBadge + 2, yBadge + 3.4);
-        doc.setTextColor(145, 171, 207);
-        doc.text("/par", xBadge + larguraBadge - 2, yBadge + 3.4, { align: "right" });
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(6.6);
+          doc.setTextColor(10, 69, 149);
+          doc.text("R$", xBadge + 2, yBadge + 3.4);
+          doc.setTextColor(145, 171, 207);
+          doc.text("/par", xBadge + larguraBadge - 2, yBadge + 3.4, { align: "right" });
 
-        doc.setFont("helvetica", "bolditalic");
-        doc.setFontSize(15);
-        doc.setTextColor(10, 69, 149);
-        doc.text(precoTexto, x + larguraCard / 2, yBadge + alturaBadge - 3, { align: "center" });
+          doc.setFont("helvetica", "bolditalic");
+          doc.setFontSize(15);
+          doc.setTextColor(10, 69, 149);
+          doc.text(precoTexto, x + larguraCard / 2, yBadge + alturaBadge - 3, { align: "center" });
+        }
       }
 
       coluna++;
@@ -752,11 +760,15 @@ function exportarPdfPedidoTexto() {
     porColecao.forEach(({ exemplo, itens }, colecao) => {
       novaPaginaSeNecessario(14);
 
-      const rotuloColecao = exemplo.negociacao ? "Negociação" : formatarPreco(exemplo.preco);
       doc.setFont("helvetica", "bolditalic");
       doc.setFontSize(12);
       doc.setTextColor(10, 69, 149);
-      doc.text(`${colecao.toUpperCase()} — ${rotuloColecao}`, margemX, y);
+      if (precoOculto()) {
+        doc.text(colecao.toUpperCase(), margemX, y);
+      } else {
+        const rotuloColecao = exemplo.negociacao ? "Negociação" : formatarPreco(exemplo.preco);
+        doc.text(`${colecao.toUpperCase()} — ${rotuloColecao}`, margemX, y);
+      }
       y += 2.5;
 
       doc.setDrawColor(220, 226, 232);
@@ -796,18 +808,20 @@ function exportarPdfPedidoTexto() {
     doc.line(margemX, y, margemX + larguraUtil, y);
     y += 8;
 
-    doc.setFont("helvetica", "bolditalic");
-    doc.setFontSize(13.5);
-    doc.setTextColor(10, 69, 149);
-    doc.text("TOTAL DO PEDIDO", margemX, y);
-    doc.text(exportarFormatarPrecoSemPrefixo(calcularTotalCarrinho()).replace(/^/, "R$ "), margemX + larguraUtil, y, { align: "right" });
+    if (!precoOculto()) {
+      doc.setFont("helvetica", "bolditalic");
+      doc.setFontSize(13.5);
+      doc.setTextColor(10, 69, 149);
+      doc.text("TOTAL DO PEDIDO", margemX, y);
+      doc.text(exportarFormatarPrecoSemPrefixo(calcularTotalCarrinho()).replace(/^/, "R$ "), margemX + larguraUtil, y, { align: "right" });
 
-    if (temItemEmNegociacao()) {
-      y += 6;
-      doc.setFont("helvetica", "italic");
-      doc.setFontSize(8.5);
-      doc.setTextColor(130, 130, 130);
-      doc.text("(itens em negociação não entram nesse total)", margemX, y);
+      if (temItemEmNegociacao()) {
+        y += 6;
+        doc.setFont("helvetica", "italic");
+        doc.setFontSize(8.5);
+        doc.setTextColor(130, 130, 130);
+        doc.text("(itens em negociação não entram nesse total)", margemX, y);
+      }
     }
 
     const dataArquivo = new Date().toISOString().slice(0, 10);
