@@ -266,12 +266,13 @@ function criarCardProduto(unidade, mostrarContexto) {
       <span class="numeracao-item-tam">${produto.numeracao}</span>
       <div class="qtd-seletor">
         <button class="qtd-btn qtd-menos" aria-label="Diminuir quantidade">−</button>
-        <span class="qtd-valor">${quantidadeAtual}</span>
+        <input class="qtd-valor" type="text" inputmode="numeric" pattern="[0-9]*" value="${quantidadeAtual}" aria-label="Quantidade de pares" />
         <button class="qtd-btn qtd-mais" aria-label="Aumentar quantidade">+</button>
       </div>
     `;
 
     const qtdValorEl = item.querySelector(".qtd-valor");
+    ligarCampoQuantidade(qtdValorEl, produto);
     item.querySelector(".qtd-mais").addEventListener("click", () => {
       alterarQuantidade(produto, produto.fracao, qtdValorEl);
     });
@@ -352,9 +353,21 @@ function fecharBusca() {
 }
 
 // ---------- Carrinho ----------
+// Limite de pares por numeração (decidido com o Leonardo, 18/12/2026) —
+// evita alguém digitar 1200 sem querer. Na prática é o maior múltiplo da
+// fração que cabe em 999 (ex: de 2 em 2 → 998; de 6 em 6 → 996).
+const QTD_MAXIMA = 999;
+function fracaoDe(produto) {
+  return Math.max(1, Number(produto.fracao) || 1);
+}
+function quantidadeMaxima(produto) {
+  const fracao = fracaoDe(produto);
+  return Math.floor(QTD_MAXIMA / fracao) * fracao;
+}
+
 function alterarQuantidade(produto, delta, qtdValorEl) {
   const atual = carrinho.get(produto.codigo)?.quantidade || 0;
-  const nova = Math.max(0, atual + delta);
+  const nova = Math.min(quantidadeMaxima(produto), Math.max(0, atual + delta));
 
   if (nova === 0) {
     carrinho.delete(produto.codigo);
@@ -362,12 +375,46 @@ function alterarQuantidade(produto, delta, qtdValorEl) {
     carrinho.set(produto.codigo, { produto, quantidade: nova });
   }
 
-  if (qtdValorEl) qtdValorEl.textContent = nova;
+  if (qtdValorEl) qtdValorEl.value = nova;
   atualizarContadorCarrinho();
   salvarCarrinhoNoCelular();
   // Ele continuou mexendo no carrinho depois de um envio anterior — esquece
   // aquele envio, pra pergunta "você já enviou?" não aparecer mais por ele.
   limparFlagEnviado();
+}
+
+// ---------- Digitar a quantidade (ideia do Leonardo, 18/12/2026) ----------
+// Cliente que compra volume não precisa clicar 36 vezes no +: toca no
+// número, digita (12, 24, 120...) e confirma. Se o número não for múltiplo
+// da fração (ex: digitou 11 numa numeração que vende de 2 em 2), sobe pro
+// próximo múltiplo (12) e avisa. Apagar ou digitar 0 tira do carrinho.
+function definirQuantidadeDigitada(produto, campo) {
+  const atual = carrinho.get(produto.codigo)?.quantidade || 0;
+  const digitado = parseInt(String(campo.value).replace(/\D/g, ""), 10);
+  const fracao = fracaoDe(produto);
+  let nova = Number.isFinite(digitado) && digitado > 0 ? Math.ceil(digitado / fracao) * fracao : 0;
+  let aviso = "";
+  if (nova > quantidadeMaxima(produto)) {
+    nova = quantidadeMaxima(produto);
+    aviso = `O máximo é ${nova} pares por numeração.`;
+  } else if (nova !== (digitado || 0)) {
+    aviso = `Ajustado para ${nova} (vende de ${fracao} em ${fracao}).`;
+  }
+  alterarQuantidade(produto, nova - atual, campo);
+  if (aviso) mostrarAvisoVendedor(aviso, 3200);
+}
+
+// Liga o campo de quantidade (no card e no carrinho). "depois" roda após
+// mudar a quantidade (no carrinho, redesenha a lista e o total).
+function ligarCampoQuantidade(campo, produto, depois) {
+  campo.addEventListener("focus", () => campo.select());
+  campo.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") campo.blur(); // "Ir"/"OK" do teclado confirma
+  });
+  campo.addEventListener("change", () => {
+    definirQuantidadeDigitada(produto, campo);
+    if (depois) depois();
+  });
 }
 
 // Atualiza o texto/estado da barra fixa "Ir para o carrinho" lá embaixo
@@ -491,11 +538,12 @@ function renderizarPainelCarrinho() {
             </div>
             <div class="qtd-seletor">
               <button class="qtd-btn qtd-menos" aria-label="Diminuir quantidade">−</button>
-              <span class="qtd-valor">${quantidade}</span>
+              <input class="qtd-valor" type="text" inputmode="numeric" pattern="[0-9]*" value="${quantidade}" aria-label="Quantidade de pares" />
               <button class="qtd-btn qtd-mais" aria-label="Aumentar quantidade">+</button>
             </div>
           `;
           const qtdValorEl = linha.querySelector(".qtd-valor");
+          ligarCampoQuantidade(qtdValorEl, produto, renderizarPainelCarrinho);
           linha.querySelector(".qtd-mais").addEventListener("click", () => {
             alterarQuantidade(produto, produto.fracao, qtdValorEl);
             renderizarPainelCarrinho();

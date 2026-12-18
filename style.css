@@ -533,11 +533,25 @@ body {
 
 .qtd-btn:active { transform: scale(0.94); }
 
+/* Quantidade: agora é um campo que dá pra digitar (18/12/2026). Fica com
+   cara de número normal; ao tocar, ganha uma bordinha e abre o teclado. */
 .qtd-valor {
+  font-family: inherit;
   font-weight: 700;
-  min-width: 16px;
+  width: 30px;
+  padding: 2px 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
   text-align: center;
   font-size: 0.82rem;
+  -moz-appearance: textfield;
+}
+.qtd-valor:focus {
+  outline: none;
+  border-color: var(--cor-destaque);
+  background: var(--cor-branco);
 }
 
 /* ============================================================
