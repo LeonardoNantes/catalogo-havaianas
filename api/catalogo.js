@@ -32,27 +32,39 @@
 //
 // Se der qualquer erro (Supabase fora do ar, etc), cai pro
 // catalogo-base.html original sem travar o catálogo pro cliente.
+//
+// Link de UM produto (18/12/2026, igual ao Ofertas da Semana):
+// ?v=<slug>&item=<código>. Um card do Havaianas é uma COR: a prévia mostra
+// a foto da cor, "Havaianas <coleção> - <cor>" no título e o preço da área
+// do vendedor na descrição ("Vamos Negociar" se estiver em negociação).
+// Com "&zero" (link sem preço) o preço não aparece. Se a cor não tiver
+// mais nenhuma numeração no catálogo, cai na prévia normal.
 
 const SUPABASE_URL = "https://eubbzefshftafjjcirna.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_GZ-duizLJSQSVcdYejzWGQ_wdNUu8vA";
 
-async function buscarSlug(req) {
-  const vParam = req.query ? req.query.v : null;
-  if (vParam) {
-    const valor = Array.isArray(vParam) ? vParam[0] : vParam;
-    return String(valor).trim();
-  }
+const OG_DESC_PADRAO = "Facilite suas compras com o Catálogo Havaianas!";
+const OG_IMAGEM_PADRAO = "https://catalogo-havaianas.vercel.app/assets/catalogo-capa-2026.jpg";
+
+async function consultarSupabase(caminho) {
+  const resposta = await fetch(`${SUPABASE_URL}/rest/v1/${caminho}`, {
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+  });
+  if (!resposta.ok) throw new Error(`Supabase respondeu ${resposta.status}`);
+  return resposta.json();
+}
+
+async function buscarSlug(req, parametros) {
+  const vParam = parametros.get("v");
+  if (vParam) return String(vParam).trim();
 
   const dominio = req.headers.host;
   if (!dominio) return null;
 
   try {
-    const resposta = await fetch(
-      `${SUPABASE_URL}/rest/v1/dominios_antigos?dominio=eq.${encodeURIComponent(dominio)}&select=slug&limit=1`,
-      { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` } }
+    const linhas = await consultarSupabase(
+      `dominios_antigos?dominio=eq.${encodeURIComponent(dominio)}&select=slug&limit=1`
     );
-    if (!resposta.ok) return null;
-    const linhas = await resposta.json();
     return (linhas[0] && linhas[0].slug) || null;
   } catch (erro) {
     console.error("[Havaianas] /api/catalogo: erro ao resolver vendedor pelo domínio:", erro);
@@ -60,20 +72,59 @@ async function buscarSlug(req) {
   }
 }
 
-async function buscarNomeVendedor(slug) {
-  if (!slug) return "";
+// Nome e área do vendedor na tabela "vendedores".
+async function buscarVendedor(slug) {
+  if (!slug) return null;
   try {
-    const resposta = await fetch(
-      `${SUPABASE_URL}/rest/v1/vendedores?slug=eq.${encodeURIComponent(slug)}&select=nome&limit=1`,
-      { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` } }
+    const linhas = await consultarSupabase(
+      `vendedores?slug=eq.${encodeURIComponent(slug)}&select=nome,area&limit=1`
     );
-    if (!resposta.ok) return "";
-    const linhas = await resposta.json();
-    return (linhas[0] && linhas[0].nome) || "";
+    return linhas[0] || null;
   } catch (erro) {
-    console.error("[Havaianas] /api/catalogo: erro ao buscar nome do vendedor:", erro);
-    return "";
+    console.error("[Havaianas] /api/catalogo: erro ao buscar o vendedor:", erro);
+    return null;
   }
+}
+
+// Acha a COR do código do link (mesmo que essa numeração tenha ficado
+// oculta) e pega as numerações dessa cor que estão no catálogo da área.
+// Foto: a mesma regra do aplicarFotoDoGrupo do supabase-client.js (a da
+// menor numeração).
+async function buscarProduto(area, codigo) {
+  if (!/^\d+$/.test(codigo)) return null; // código Martins é sempre número
+  // A chave pública só enxerga numeração com estoque (ativo). Se ela ficou
+  // oculta na área do vendedor, a cor é descoberta pela mesma numeração em
+  // outra área (segmento, coleção e cor são iguais em todas as áreas).
+  const base = await consultarSupabase(
+    `havaianas?codigo=eq.${codigo}&select=segmento,colecao,cor&limit=1`
+  );
+  if (!base[0]) return null;
+  const { segmento, colecao, cor } = base[0];
+  const irmaos = await consultarSupabase(
+    `havaianas?area=eq.${encodeURIComponent(area)}&ativo=eq.true` +
+      `&segmento=eq.${encodeURIComponent(segmento)}&colecao=eq.${encodeURIComponent(colecao)}` +
+      `&cor=eq.${encodeURIComponent(cor)}&select=codigo,numeracao,preco,negociacao,imagem_url&order=ordem.asc`
+  );
+  if (!irmaos.length) return null;
+  const primeiro = irmaos[0];
+  const representante = irmaos.reduce(
+    (menor, atual) => (parseInt(atual.numeracao, 10) < parseInt(menor.numeracao, 10) ? atual : menor),
+    irmaos[0]
+  );
+  return {
+    nome: `Havaianas ${colecao} - ${cor}`,
+    preco: primeiro.preco,
+    negociacao: !!primeiro.negociacao,
+    foto_url:
+      representante.imagem_url ||
+      `${SUPABASE_URL}/storage/v1/object/public/produtos-havaianas/${representante.codigo}.jpg`,
+  };
+}
+
+// 26.18 -> "R$ 26,18" (sem depender do idioma do servidor)
+function formatarPreco(valor) {
+  const [inteiro, centavos] = Number(valor).toFixed(2).split(".");
+  return `R$ ${inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, ".")},${centavos}`;
 }
 
 function escaparHtml(texto) {
@@ -88,10 +139,11 @@ module.exports = async (req, res) => {
   try {
     const protocolo = req.headers["x-forwarded-proto"] || "https";
     const origem = `${protocolo}://${req.headers.host}`;
+    const parametros = new URL(req.url, origem).searchParams;
 
     const [respostaHtml, slug] = await Promise.all([
       fetch(`${origem}/catalogo-base.html`),
-      buscarSlug(req),
+      buscarSlug(req, parametros),
     ]);
 
     if (!respostaHtml.ok) {
@@ -100,11 +152,33 @@ module.exports = async (req, res) => {
     }
 
     let html = await respostaHtml.text();
-    const nome = await buscarNomeVendedor(slug);
+    const vendedor = await buscarVendedor(slug);
 
-    const titulo = nome ? `Havaianas 2026 - ${nome}` : "Havaianas 2026";
+    let titulo = vendedor && vendedor.nome ? `Havaianas 2026 - ${vendedor.nome}` : "Havaianas 2026";
+    let descricao = OG_DESC_PADRAO;
+    let imagem = OG_IMAGEM_PADRAO;
 
-    html = html.split("__OG_TITLE__").join(escaparHtml(titulo));
+    const codigoItem = (parametros.get("item") || "").trim();
+    if (vendedor && codigoItem) {
+      try {
+        const produto = await buscarProduto(vendedor.area || "SC", codigoItem);
+        if (produto) {
+          const nomeCatalogo = titulo;
+          titulo = produto.nome;
+          if (parametros.has("zero")) descricao = `Veja no catálogo: ${nomeCatalogo}`;
+          else if (produto.negociacao) descricao = `Vamos Negociar 💥 · ${nomeCatalogo}`;
+          else descricao = `Por apenas: ${formatarPreco(produto.preco)} 💥 · ${nomeCatalogo}`;
+          imagem = produto.foto_url;
+        }
+      } catch (erro) {
+        console.error("[Havaianas] /api/catalogo: não consegui montar a prévia do produto:", erro);
+      }
+    }
+
+    html = html
+      .split("__OG_TITLE__").join(escaparHtml(titulo))
+      .split("__OG_DESC__").join(escaparHtml(descricao))
+      .split("__OG_IMAGE__").join(escaparHtml(imagem));
 
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.status(200).send(html);

@@ -235,7 +235,9 @@ function criarCardProduto(unidade, mostrarContexto) {
 
   const card = document.createElement("article");
   card.className = "produto-card-grupo";
+  card.dataset.chave = chaveDoGrupo(unidade.segmento, colecao, cor);
   card.innerHTML = `
+    <button type="button" class="produto-compartilhar" aria-label="Compartilhar este produto" title="Compartilhar">${ICONE_COMPARTILHAR}</button>
     <div class="produto-info-topo">
       <h3 class="produto-cor-nome">${cor}</h3>
       ${precoOculto() ? "" : `<span class="produto-preco ${primeiro.negociacao ? "negociacao" : ""}">${rotuloPreco}</span>`}
@@ -252,6 +254,7 @@ function criarCardProduto(unidade, mostrarContexto) {
   card
     .querySelector(".produto-imagem-wrap-grupo")
     .addEventListener("click", () => abrirFotoAmpliada(primeiro.imagem_url));
+  card.querySelector(".produto-compartilhar").addEventListener("click", () => compartilharProduto(unidade));
 
   const gradeNumeracoes = card.querySelector(".grade-numeracoes");
   numeracoes.forEach((produto) => {
@@ -726,6 +729,150 @@ function configurarBotaoNaoEncontrado() {
   btn.href = `https://wa.me/${PLATAFORMA.whatsapp}?text=${texto}`;
 }
 
+// ---------- Compartilhar um produto (ideia do Leonardo, 18/12/2026) ----------
+// Mesmo botão dos outros catálogos. Aqui um card é uma COR (com várias
+// numerações), então o link aponta pro código de uma das numerações dela:
+// ...?v=<vendedor>&item=<código>. Quem abre cai no catálogo normal do
+// vendedor, já no segmento e na coleção da cor, com o card destacado.
+// Se aquela numeração ficou sem estoque (oculta), o catálogo ainda acha a
+// cor pelo código e mostra as numerações que sobraram. A prévia do link no
+// WhatsApp (foto, nome e preço) é montada em api/catalogo.js.
+const ICONE_COMPARTILHAR = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"/></svg>';
+
+function chaveDoGrupo(segmento, colecao, cor) {
+  return `${segmento}|${colecao}|${cor}`;
+}
+
+function pegarItemDaUrl() {
+  const item = new URLSearchParams(window.location.search).get("item");
+  return item ? String(item).trim() : null;
+}
+
+function linkDoItem(codigo) {
+  const base = window.location.origin + window.location.pathname;
+  return `${base}?v=${encodeURIComponent(SLUG_VENDEDOR_ATUAL)}&item=${encodeURIComponent(codigo)}${precoOculto() ? "&zero" : ""}`;
+}
+
+// Formato aprovado pelo Leonardo (18/12/2026). No WhatsApp, *texto* sai em
+// negrito, _texto_ em itálico e "> " no começo da linha vira a barra lateral.
+// Havaianas não tem código de barras: no lugar vão as numerações da cor.
+// Item em negociação: "Vamos Negociar" no lugar do preço.
+function textoCompartilharProduto(unidade) {
+  const { colecao, cor, numeracoes } = unidade;
+  const primeiro = numeracoes[0];
+  const tamanhos = numeracoes.map((p) => p.numeracao).join(" · ");
+  const linhas = [`> *Havaianas ${colecao} - ${cor}* _n°: ${tamanhos}_`];
+  if (!precoOculto()) {
+    linhas.push(
+      primeiro.negociacao
+        ? "➡️ *_Vamos Negociar_* 💥"
+        : `➡️ *_Por apenas: R$${Number(primeiro.preco).toFixed(2).replace(".", ",")}_* 💥`
+    );
+  }
+  linhas.push(""); // linha em branco antes do link
+  linhas.push(`🛒 _Veja no catálogo:_ ${linkDoItem(primeiro.codigo)}`);
+  return linhas.join("\n");
+}
+
+async function copiarTexto(texto) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(texto);
+      return true;
+    }
+  } catch (erro) { /* tenta o jeito antigo abaixo */ }
+  try {
+    const campo = document.createElement("textarea");
+    campo.value = texto;
+    campo.setAttribute("readonly", "");
+    campo.style.position = "fixed";
+    campo.style.opacity = "0";
+    document.body.appendChild(campo);
+    campo.select();
+    const ok = document.execCommand("copy");
+    campo.remove();
+    return ok;
+  } catch (erro) {
+    return false;
+  }
+}
+
+async function compartilharProduto(unidade) {
+  const texto = textoCompartilharProduto(unidade);
+
+  // No celular abre a tela de compartilhar do próprio aparelho (escolhe
+  // WhatsApp e o contato/grupo). No computador só copia o texto.
+  const ehCelular = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+  if (ehCelular && navigator.share) {
+    try {
+      await navigator.share({ text: texto });
+      return;
+    } catch (erro) {
+      if (erro && erro.name === "AbortError") return; // desistiu de compartilhar
+      // Outro erro: cai pra copiar o texto abaixo
+    }
+  }
+  const copiou = await copiarTexto(texto);
+  mostrarAvisoVendedor(
+    copiou ? "Produto copiado! Agora é só colar no WhatsApp." : "Seu link: " + linkDoItem(unidade.numeracoes[0].codigo),
+    copiou ? 2600 : 8000
+  );
+}
+
+// Abriu um link de produto (?item=): devolve { segmento, colecao, cor } da
+// cor desse código, ou null se a cor não estiver mais no catálogo.
+async function acharProdutoCompartilhado() {
+  const codigo = pegarItemDaUrl();
+  if (!codigo) return null;
+  const naTela = TODOS_PRODUTOS.find((p) => String(p.codigo) === codigo);
+  let grupo = naTela ? { segmento: naTela.segmento, colecao: naTela.colecao, cor: naTela.cor } : null;
+
+  // A numeração do link pode ter ficado sem estoque (oculta): descobre a cor
+  // dela no banco e vê se ainda sobrou alguma numeração dessa cor na tela.
+  // A chave pública só enxerga numeração com estoque, então a cor vem da
+  // mesma numeração em outra área (segmento, coleção e cor são iguais).
+  if (!grupo && /^\d+$/.test(codigo)) {
+    try {
+      const { url, anonKey, tabela } = CONFIG.supabase;
+      const client = window.supabase.createClient(url, anonKey);
+      const { data } = await client
+        .from(tabela)
+        .select("segmento, colecao, cor")
+        .eq("codigo", Number(codigo))
+        .limit(1);
+      if (data && data[0]) grupo = data[0];
+    } catch (erro) {
+      console.error("[Havaianas] Erro ao achar o produto compartilhado:", erro);
+    }
+  }
+  if (!grupo) return null;
+  const temNaTela = TODOS_PRODUTOS.some(
+    (p) => p.segmento === grupo.segmento && p.colecao === grupo.colecao && p.cor === grupo.cor
+  );
+  return temNaTela ? grupo : null;
+}
+
+// Depois que a tela já apareceu: rola até o card e destaca por uns
+// segundos. Se a cor saiu do catálogo, só avisa.
+function mostrarProdutoCompartilhado(grupo) {
+  if (!pegarItemDaUrl()) return;
+  if (!grupo) {
+    mostrarAvisoVendedor("Esse produto não está mais no catálogo. Veja os outros!", 4500);
+    return;
+  }
+  const chave = chaveDoGrupo(grupo.segmento, grupo.colecao, grupo.cor);
+  const card = Array.from(document.querySelectorAll("#grade-produtos .produto-card-grupo"))
+    .find((el) => el.dataset.chave === chave);
+  if (!card) return;
+  centralizarAbaAtiva(document.getElementById("abas-segmento"));
+  centralizarAbaAtiva(document.getElementById("abas-colecao"));
+  setTimeout(() => {
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    card.classList.add("produto-destaque");
+    setTimeout(() => card.classList.remove("produto-destaque"), 4000);
+  }, 300);
+}
+
 // ---------- Boot ----------
 async function iniciar() {
   iniciarCabecalhoMarca();
@@ -779,8 +926,16 @@ async function iniciar() {
 
   statusMsg.hidden = true;
   renderAbasSegmento();
-  const primeiroSegmento = SEGMENTO_ORDEM.find((s) => PRODUTOS_POR_SEGMENTO.has(s));
-  if (primeiroSegmento) selecionarSegmento(primeiroSegmento);
+  // Link de um produto compartilhado (?item=): abre já no segmento e na
+  // coleção dele. Senão, abre no primeiro segmento, como sempre.
+  const produtoCompartilhado = await acharProdutoCompartilhado();
+  if (produtoCompartilhado) {
+    selecionarSegmento(produtoCompartilhado.segmento);
+    selecionarColecao(produtoCompartilhado.colecao);
+  } else {
+    const primeiroSegmento = SEGMENTO_ORDEM.find((s) => PRODUTOS_POR_SEGMENTO.has(s));
+    if (primeiroSegmento) selecionarSegmento(primeiroSegmento);
+  }
 
   document.getElementById("btn-ir-carrinho").addEventListener("click", abrirCarrinho);
   document.getElementById("btn-voltar-carrinho").addEventListener("click", voltarDoCarrinho);
@@ -826,6 +981,7 @@ async function iniciar() {
 
   carregando.hidden = true;
   mostrarTela("tela-catalogo");
+  mostrarProdutoCompartilhado(produtoCompartilhado);
   verificarPerguntaReenvio();
 
   // Tour guiado: tocar na foto do vendedor abre o passo a passo; na 1ª
@@ -1242,7 +1398,13 @@ function mostrarAvisoVendedor(texto, ms = 2600) {
 // O link copiado é o MESMO link que o cliente usa (o link normal do
 // vendedor, com o ?v= dele) — não existe link especial de vendedor.
 function linkDoVendedor() {
-  return window.location.href.split("#")[0];
+  // Se o vendedor abriu um link de produto (?item=), o link dele não leva
+  // esse produto junto — volta a ser o link normal do catálogo.
+  const url = new URL(window.location.href.split("#")[0]);
+  if (!url.searchParams.has("item")) return url.href;
+  url.searchParams.delete("item");
+  // URLSearchParams escreve "zero=" no lugar de "zero": devolve como era.
+  return url.href.replace(/([?&])zero=(?=&|$)/, "$1zero");
 }
 
 async function copiarLinkDoVendedor() {

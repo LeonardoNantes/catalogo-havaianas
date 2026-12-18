@@ -371,6 +371,7 @@ body {
 }
 
 .produto-card-grupo {
+  position: relative; /* pro botão de compartilhar ficar no canto */
   background: var(--cor-branco);
   border-radius: 16px;
   overflow: hidden;
@@ -386,6 +387,33 @@ body {
   text-align: center;
   gap: 8px;
   margin-bottom: 8px;
+  padding: 0 32px; /* espaço pro botão de compartilhar não cobrir o nome */
+}
+
+/* Compartilhar o produto (18/12/2026): botão redondo no canto do card */
+.produto-compartilhar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 122, 26, 0.45);
+  background: var(--cor-branco);
+  color: var(--cor-destaque);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+}
+.produto-compartilhar:active { box-shadow: 0 2px 8px rgba(255, 122, 26, 0.3); }
+
+/* Produto aberto por um link compartilhado: brilha por uns segundos */
+.produto-card-grupo.produto-destaque { animation: produto-destaque-brilho 1.3s ease-in-out 3; }
+@keyframes produto-destaque-brilho {
+  0%, 100% { box-shadow: var(--sombra); }
+  50% { box-shadow: 0 0 0 3px var(--cor-destaque), 0 6px 18px rgba(255, 122, 26, 0.4); }
 }
 
 .produto-cor-nome {
